@@ -1,110 +1,61 @@
-# Cascade — Change Impact Analysis
+# Cascade
 
-> Band of Agents Hackathon submission. [Cascade](../docs/PRD.md) maps the full ripple effect of a
-> change request — requirements → code → tests → CI — *before* development starts.
+Cascade turns a public GitHub repository into an interactive map of its code, tests, and supporting files. Start with a repository URL, explore how the project fits together, then use the optional Ripple Analysis workflow to investigate what a proposed change might affect.
 
-**How it works:** paste a public GitHub repo URL → Cascade ingests it, classifies every artifact into
-10 buckets using multi-signal inference, builds a structural knowledge graph, and optionally enriches
-with an LLM. Then describe a change request: a dashboard trigger creates a Band room, adds 3 AI agents
-(Facilitator, Ripple Analyst, Test Debugger), and seeds them with the request. The agents trace the
-ripple effect through the graph and report back directly in Band.
+Built for the **Band of Agents Hackathon**.
 
-The light-theme dashboard shows 10 bucket tiles with drill-down, a node detail panel, an interactive
-Cytoscape graph view, and a Ripple Analysis launcher (for logged-in users).
+## Run locally
 
-## Quick start
+Use Node.js 22 and npm.
 
-```bash
-npm install
-cp .env.example .env.local     # see Environment section below
-npm run dev                    # http://localhost:3000
+```sh
+git clone https://github.com/RatanRavichandran/Cascade.git
+cd Cascade
+npm ci
+npm run dev
 ```
 
-Then type `owner/repo` (e.g. `docker/getting-started-todo-app`) or a full GitHub URL and click Analyze.
+Open [http://localhost:3000](http://localhost:3000), enter a public repository such as `docker/getting-started-todo-app`, and click **Analyze**. Pick a bucket to see its files, or open the graph to follow relationships such as imports and test coverage links inferred from the repository.
 
-## Environment
+The dashboard can run anonymously. GitHub limits anonymous API requests, so start with a small repository or configure a token for repeated analyses.
 
-| Var | Required | Purpose |
-|-----|----------|---------|
-| `GITHUB_TOKEN` | No | Raises GitHub API rate limit 60 → 5,000/hr during ingestion. |
-| `OPENAI_API_KEY` | No | Enables the LLM enrichment stage. Without it, you still get a complete deterministic graph. |
-| `AUTH_SECRET` | No (local) / **Yes** (prod) | Signs and encrypts session JWTs. Generate with `npx auth secret`. |
-| `AUTH_GITHUB_ID` | No (local) / **Yes** (prod) | GitHub OAuth App client ID. |
-| `AUTH_GITHUB_SECRET` | No (local) / **Yes** (prod) | GitHub OAuth App client secret. |
-| `KV_REST_API_URL` | No (local) / **Yes** (Vercel) | Upstash Redis REST URL. Auto-set by Vercel integration. |
-| `KV_REST_API_TOKEN` | No (local) / **Yes** (Vercel) | Upstash Redis REST token. Auto-set by Vercel integration. |
-| `BAND_ORCHESTRATOR_KEY` | No (local) / **Yes** (Vercel) | Band Orchestrator agent key — required for Ripple Analysis. |
-| `BAND_FACILITATOR_ID` | No (local) / **Yes** (Vercel) | Facilitator agent UUID. |
-| `BAND_RIPPLE_ANALYST_ID` | No (local) / **Yes** (Vercel) | Ripple Analyst agent UUID. |
-| `BAND_TEST_DEBUGGER_ID` | No (local) / **Yes** (Vercel) | Test Debugger agent UUID. |
+## Optional configuration
 
-**Local dev without Redis** → the app writes graph JSON to `graphs/` (gitignored). Auth features
-require `AUTH_*` vars; without them the app runs in anonymous-only mode.
+Copy [`.env.example`](.env.example) to `.env.local` and fill in the settings you need. In PowerShell, use `Copy-Item .env.example .env.local`.
 
-## Scripts
+| Feature | Settings |
+| --- | --- |
+| Higher GitHub API quota | `GITHUB_TOKEN` |
+| AI-generated graph summaries | `OPENAI_API_KEY` |
+| GitHub sign-in and analysis history | `AUTH_SECRET`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET` |
+| Shared graph and history storage | `KV_REST_API_URL`, `KV_REST_API_TOKEN` |
+| Ripple Analysis in Band | GitHub sign-in, the Band variables in `.env.example`, and the [Python agent service](cascade-agents/README.md) |
 
-| Command | What it does |
-|---------|--------------|
-| `npm run dev` | Start the dev server (http://localhost:3000). |
-| `npm run build` | Production build. |
-| `npm start` | Serve the production build. |
-| `npm test` | Run the Vitest suite (176 tests; no network, no API key). |
-| `npm run typecheck` | `tsc --noEmit` (strict). |
-| `npm run lint` | `next lint`. |
+For local GitHub sign-in, set the OAuth callback URL to `http://localhost:3000/api/auth/callback/github`. Use your deployed domain for a hosted instance. Generate a secret with `npx auth secret`.
+
+Local storage writes to `graphs/` and `histories/`. Configure Upstash Redis when deploying to a serverless host so requests can share persisted data.
 
 ## How it works
 
-The full pipeline lives in [`lib/kg/`](lib/kg) and is the only part of the codebase that builds the
-graph. Entry point: `runPipeline(repoUrl, opts?)` (exported from `@/lib/kg`).
+1. Cascade fetches the GitHub file tree and selected file contents.
+2. Path, manifest, README, and content signals classify artifacts into ten buckets. Tree-sitter extracts code structure where a grammar is available.
+3. The pipeline infers and checks relationships, optionally adds AI summaries, and persists the graph. The dashboard receives progress over a server-sent event stream.
+4. With Ripple Analysis configured, a signed-in user can submit a change request. Cascade opens a Band room, where the agents use repository context to report likely impact and propose a change plan.
 
-```
-ingest (GitHub tree+blobs) → scan → classify (signals) → tree-sitter parse
-→ layer inference → structural edges → integrity review → [LLM enrich] → persist
-```
+The graph is a structural snapshot. Inferred relationships and agent findings should be checked against the source before implementation.
 
-Large-repo enrichment streams progress to the browser via SSE so the UI shows live updates
-("Enriching with AI… 40 / 400 nodes") instead of stalling silently.
+| Path | Purpose |
+| --- | --- |
+| [`app/`](app/) | Next.js dashboard and API routes |
+| [`components/`](components/) | Repository input, artifact browser, graph, and Ripple Analysis UI |
+| [`lib/kg/`](lib/kg/) | GitHub ingestion, classification, parsing, enrichment, and graph storage |
+| [`cascade-agents/`](cascade-agents/) | Python service for the Band integration |
+| [`tests/`](tests/) and [`fixtures/`](fixtures/) | TypeScript tests and sample repository data |
 
-The graph is the source of truth; the UI is only a view of it. Graphs are stored in Upstash Redis
-on Vercel (keyed by `owner-repo`), and in local JSON files during development.
+## Development
 
-## Ripple Analysis (Part 2)
+Run `npm test`, `npm run typecheck`, and `npm run lint` to check changes. Use `npm run build` and `npm start` to build and serve the production app.
 
-Sign in with GitHub, analyze a repo, then click the **Ripple Analysis** tab. Type a change request
-and click Launch — the app creates a Band room, adds the 3 agents, and seeds them with your request.
-Follow the link to watch the agents collaborate in Band.
+The parser pins `web-tree-sitter` to `0.22.6` for compatibility with the bundled WASM grammars. Update the runtime and grammars together if migrating the parser.
 
-The agents run as a separate Python service (`cascade-agents/`) deployed to Render. See
-[`cascade-agents/README.md`](cascade-agents/README.md) for setup and deployment instructions.
-
-**Agent capabilities and scope:**
-- **Facilitator** — classifies your request (requirements change vs. failing test), routes to the right specialist, and synthesises the final answer back to you. Does not analyze code itself.
-- **Ripple Analyst** — traces a requirements/spec change through the knowledge graph: seed artifacts → dependency edges → transitive impact → affected tests. Works entirely from KG node metadata and edges.
-- **Test Debugger** — diagnoses a failing test using the KG as an index: locates test nodes, traces `tests`/`imports` edges to covered modules, classifies the probable root-cause category, and proposes a fix direction. **Does not have access to raw source code** — the diagnosis is KG-inferred and will name files and likely causes, but line-level evidence requires the developer to read the source directly.
-
-## Authentication
-
-Sign in with GitHub to unlock:
-- **My repos** — your personal history of analyzed repos, reopened without re-running the pipeline.
-- **Your GitHub token** — ingests run under your OAuth token (5,000 req/hr vs. 60 unauthenticated).
-
-Anonymous analysis always works. Auth is additive, not a gate.
-
-## Architecture, conventions & gotchas
-
-**`web-tree-sitter` is pinned to `0.22.6`** — do not bump it. The grammars in
-`tree-sitter-wasms@0.1.13` use the old WASM ABI; newer runtimes reject them and every parse
-returns `null`, producing zero graph edges. Full story in [`../docs/fix.md`](../docs/fix.md).
-
-**`/api/ingest` is SSE, not JSON.** It returns `text/event-stream` with `data: {...}` lines.
-Do not `await res.json()` on it — use `response.body.getReader()`.
-
-**Store is env-selected at startup.** If `KV_REST_API_URL` is set, graphs go to Upstash Redis.
-Otherwise they go to `graphs/*.graph.json` (local only). The `GraphStore` interface makes
-switching a one-file change with no caller impact.
-
-**Render free-tier keep-alive requires a 90-second curl timeout.** The GitHub Actions cron
-(`.github/workflows/keep-alive.yml`) pings `/healthz` every 10 minutes. Render cold starts
-take up to 60 seconds — if the ping's curl timeout is shorter than the cold start, the request
-times out, the workflow fails, and the service stays asleep (a death spiral). The timeout is
-set to 90s to give Render enough headroom.
+[MIT License](LICENSE)

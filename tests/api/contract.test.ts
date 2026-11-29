@@ -10,7 +10,7 @@ import { classifyFiles } from "@/lib/kg/classify/classifier";
 import { buildStructuralEdges } from "@/lib/kg/graph/edges";
 import { reviewGraph } from "@/lib/kg/graph/review";
 import { BUCKETS, EDGE_TYPES } from "@/lib/kg/graph/model";
-import type { ArtifactGraph, ArtifactNode, ArtifactEdge } from "@/lib/kg/graph/model";
+import type { ArtifactGraph, ArtifactNode } from "@/lib/kg/graph/model";
 import { nextjsAppFixture } from "@/fixtures/nextjs-app";
 
 // Build a minimal graph from the Next.js fixture — same logic as the pipeline
